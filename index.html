@@ -529,6 +529,40 @@
     margin-bottom: 12px;
   }
 
+  /* Visitas nutricionista */
+  .visit-row{
+    display:flex;
+    align-items:center;
+    gap: 10px;
+    padding: 9px 12px;
+    background: var(--paper);
+    border: 1px solid var(--paper-line);
+    border-radius: var(--radius-sm);
+  }
+  .visit-row .visit-dot{ width:10px; height:10px; border-radius:50%; background: var(--gold); flex-shrink:0; }
+  .visit-row .visit-date{ font-weight:600; font-size:0.86rem; color: var(--ink); }
+  .visit-row .visit-note{ font-size:0.78rem; color: var(--ink-soft); }
+  .visit-row .visit-delete{
+    margin-left:auto;
+    background: transparent;
+    border: none;
+    color: var(--ink-soft);
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 4px 7px;
+    border-radius: 6px;
+  }
+  .visit-row .visit-delete:hover{ background: #FBE7DC; color: #C0463A; }
+  .visits-empty{ font-size: 0.82rem; color: var(--ink-soft); margin-bottom: 12px; }
+
+  .chart-legend{
+    display:flex; gap:16px; margin-top:12px; font-size:0.76rem; color:var(--ink-soft); flex-wrap:wrap;
+    justify-content:center;
+  }
+  .chart-legend span{ display:inline-flex; align-items:center; gap:6px; }
+  .legend-swatch.nutrition{ background: var(--gold); }
+
   /* Sync modal */
   .modal-overlay{
     display:none;
@@ -1025,6 +1059,7 @@
     <div class="hamburger-panel">
       <button id="profileBtn" type="button">👤 Mi perfil</button>
       <button id="goalsMenuBtn" type="button">🎯 Metas de peso</button>
+      <button id="nutritionMenuBtn" type="button">🩺 Visitas nutricionista</button>
       <button id="exportBtn" type="button">⬇ Exportar datos</button>
       <button id="importBtn" type="button">⬆ Importar datos</button>
       <button id="syncBtn" type="button">🔄 Sincronización</button>
@@ -1224,6 +1259,9 @@
       <h3>Evolución del peso</h3>
       <div class="chart-canvas-wrap"><canvas id="weightChart"></canvas></div>
       <div class="chart-empty no-data" id="weightEmpty">Todavía no hay suficientes datos de peso cargados en este período.</div>
+      <div class="chart-legend" id="weightChartLegend" style="display:none;">
+        <span><span class="legend-swatch nutrition"></span> Visita con nutricionista</span>
+      </div>
     </div>
 
   </section>
@@ -1416,6 +1454,33 @@
   </div>
 </div>
 
+<div class="modal-overlay no-print" id="nutritionVisitsModal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h2>🩺 Visitas con la nutricionista</h2>
+      <button class="modal-close" id="nutritionVisitsModalClose" type="button">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="modal-text">Registrá las fechas de tus consultas con la nutricionista. Esos días quedan resaltados en el gráfico de evolución del peso, en la pestaña "Evolución".</p>
+
+      <div class="field-group full">
+        <label for="nutritionVisitDateInput">Fecha de la visita</label>
+        <input type="date" id="nutritionVisitDateInput">
+      </div>
+      <div class="field-group full">
+        <label for="nutritionVisitNoteInput">Nota (opcional)</label>
+        <input type="text" id="nutritionVisitNoteInput" placeholder="Ej: control mensual, cambio de plan...">
+      </div>
+      <div class="modal-actions">
+        <button class="btn-primary" id="nutritionVisitAddBtn" type="button">Agregar visita</button>
+      </div>
+
+      <div class="goals-list" id="nutritionVisitsList" style="margin-top:18px;"></div>
+      <div class="visits-empty" id="nutritionVisitsEmpty" style="display:none;">Todavía no registraste ninguna visita.</div>
+    </div>
+  </div>
+</div>
+
 <script src="https://www.gstatic.com/firebasejs/10.14.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.0/firebase-firestore-compat.js"></script>
@@ -1433,6 +1498,7 @@ let dates = [];
 let activityLog = {};
 let profile = { edad: "", genero: "", peso: "" };
 let goals = [];
+let nutritionVisits = {};
 let mobileCurrentDate = null;
 let saveTimeout = null;
 let authUser = null; // usuario de Firebase Auth con sesión iniciada (modo multitenant con cuenta)
@@ -1567,6 +1633,7 @@ async function loadData(){
       activityLog = parsed.activityLog || {};
       profile = parsed.profile || { edad: "", genero: "", peso: "" };
       goals = parsed.goals || [];
+      nutritionVisits = parsed.nutritionVisits || {};
       ensureEarlyDates();
       ensureNoDateGaps();
       ensureDefaultGoal();
@@ -1576,6 +1643,7 @@ async function loadData(){
       activityLog = {};
       profile = { edad: "", genero: "", peso: "" };
       goals = [];
+      nutritionVisits = {};
       ensureDefaultGoal();
     }
   } catch(e){
@@ -1584,6 +1652,7 @@ async function loadData(){
     activityLog = {};
     profile = { edad: "", genero: "", peso: "" };
     goals = [];
+    nutritionVisits = {};
     ensureDefaultGoal();
   }
   initMobileCurrentDate();
@@ -1600,7 +1669,7 @@ function scheduleSave(){
 
 async function saveData(){
   try{
-    await storageSet(activeStorageKey(), JSON.stringify({ entries, dates, activityLog, profile, goals }));
+    await storageSet(activeStorageKey(), JSON.stringify({ entries, dates, activityLog, profile, goals, nutritionVisits }));
     setStatus(false);
   } catch(e){
     console.error("Error al guardar:", e);
@@ -1881,7 +1950,7 @@ document.getElementById("imprimirBtn").addEventListener("click", () => window.pr
 
 /* ---------- Exportar / Importar ---------- */
 document.getElementById("exportBtn").addEventListener("click", () => {
-  const payload = JSON.stringify({ entries, dates, activityLog, profile, goals }, null, 2);
+  const payload = JSON.stringify({ entries, dates, activityLog, profile, goals, nutritionVisits }, null, 2);
   const blob = new Blob([payload], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -1919,6 +1988,7 @@ document.getElementById("importFile").addEventListener("change", (ev) => {
         activityLog = parsed.activityLog || {};
         profile = parsed.profile || profile;
         goals = parsed.goals || goals;
+        nutritionVisits = parsed.nutritionVisits || {};
       } else {
         parsed.dates.forEach(d => {
           if(!dates.includes(d)) dates.push(d);
@@ -1942,6 +2012,11 @@ document.getElementById("importFile").addEventListener("change", (ev) => {
             if(!goals.some(existing => existing.id === g.id)) goals.push(g);
           });
         }
+        if(parsed.nutritionVisits){
+          Object.keys(parsed.nutritionVisits).forEach(d => {
+            if(!nutritionVisits[d]) nutritionVisits[d] = parsed.nutritionVisits[d];
+          });
+        }
       }
       ensureNoDateGaps();
       ensureDefaultGoal();
@@ -1950,6 +2025,7 @@ document.getElementById("importFile").addEventListener("change", (ev) => {
       scheduleSave();
       setupChartRangeDefaults();
       renderGoalsList();
+      renderNutritionVisitsList();
       if(document.getElementById("tab-graficos").classList.contains("active")){
         renderCharts();
       }
@@ -1999,6 +2075,40 @@ document.addEventListener("click", (e) => {
 
 /* ---------- Gráficos ---------- */
 let weightChartInstance = null;
+
+// Plugin de Chart.js que dibuja, detrás de los datasets, una franja sombreada vertical
+// que cruza todo el gráfico en cada fecha con visita a la nutricionista, más una línea
+// punteada en el centro. Los índices y el peso de cada marcador se calculan en renderWeightChart.
+const nutritionVisitPlugin = {
+  id: "nutritionVisitPlugin",
+  beforeDatasetsDraw(chart, args, opts){
+    const markers = (opts && opts.markers) || [];
+    if(!markers.length) return;
+    const { ctx, chartArea, scales } = chart;
+    if(!chartArea || !scales || !scales.x) return;
+    const catCount = chart.data.labels.length;
+    if(!catCount) return;
+    const bandWidth = chartArea.width / catCount;
+    ctx.save();
+    markers.forEach(m => {
+      const x = scales.x.getPixelForValue(m.index);
+      ctx.fillStyle = "rgba(230,126,34,0.16)";
+      ctx.fillRect(x - bandWidth / 2, chartArea.top, bandWidth, chartArea.bottom - chartArea.top);
+      ctx.strokeStyle = "rgba(230,126,34,0.65)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(x, chartArea.top);
+      ctx.lineTo(x, chartArea.bottom);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    });
+    ctx.restore();
+  }
+};
+if(typeof Chart !== "undefined"){
+  Chart.register(nutritionVisitPlugin);
+}
 
 // Determina, para un peso actual dado, cuál es la próxima meta no alcanzada
 // (la de mayor peso entre las que todavía no se cruzaron) y si ya se alcanzaron todas.
@@ -2197,6 +2307,7 @@ function renderWeightChart(rangeDates){
 
   const wrap = document.getElementById("weightChart").closest(".chart-canvas-wrap");
   const emptyMsg = document.getElementById("weightEmpty");
+  const legendEl = document.getElementById("weightChartLegend");
   const faltaEl = document.getElementById("statFaltaMeta");
   const diasSeguimientoEl = document.getElementById("statDiasSeguimiento");
   const diasParaMetaEl = document.getElementById("statDiasParaMeta");
@@ -2204,6 +2315,7 @@ function renderWeightChart(rangeDates){
   if(points.length === 0){
     wrap.style.display = "none";
     emptyMsg.classList.add("visible");
+    if(legendEl) legendEl.style.display = "none";
     document.getElementById("statPesoInicial").textContent = "—";
     document.getElementById("statPesoFinal").textContent = "—";
     document.getElementById("statDescenso").textContent = "—";
@@ -2286,15 +2398,26 @@ function renderWeightChart(rangeDates){
     }
   }
 
-  const labels = points.map(p => {
+  // Los días con visita a la nutricionista que no tengan peso cargado igual se agregan
+  // como "puntos vacíos" del eje (sin dato de línea), para que la franja sombreada se
+  // pueda dibujar en su fecha aunque no haya peso registrado ese día.
+  const visitDateKeys = Object.keys(nutritionVisits || {});
+  const pesoDateSet = new Set(points.map(p => p.date));
+  const extraVisitPoints = rangeDates
+    .filter(d => visitDateKeys.includes(d) && !pesoDateSet.has(d))
+    .map(d => ({ date: d, peso: null }));
+
+  const chartPoints = [...points, ...extraVisitPoints].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+
+  const labels = chartPoints.map(p => {
     const dd = parseDateLocal(p.date);
     const diaSemana = DAY_NAMES[dd.getDay()];
     return diaSemana + " " + String(dd.getDate()).padStart(2,"0") + "/" + String(dd.getMonth()+1).padStart(2,"0");
   });
-  const data = points.map(p => p.peso);
+  const data = chartPoints.map(p => (p.peso === null ? null : p.peso));
   const goalDatasets = (goals || []).map(g => ({
     label: g.label + " (" + g.weight + " kg)",
-    data: points.map(() => g.weight),
+    data: chartPoints.map(() => g.weight),
     borderColor: g.color,
     borderWidth: 1.5,
     borderDash: [5, 5],
@@ -2304,7 +2427,27 @@ function renderWeightChart(rangeDates){
   }));
 
   const goalWeights = (goals || []).map(g => g.weight);
-  const yMin = Math.floor(Math.min(90, ...goalWeights, ...data) / 5) * 5;
+  const numericData = data.filter(v => v !== null);
+  const yMin = Math.floor(Math.min(90, ...goalWeights, ...numericData) / 5) * 5;
+
+  // Marcadores de visitas a la nutricionista dentro del período mostrado (con o sin peso
+  // registrado ese día). Guardamos su índice dentro de chartPoints y el peso, si lo hay.
+  const nutritionMarkers = [];
+  chartPoints.forEach((p, idx) => {
+    if(visitDateKeys.includes(p.date)){
+      nutritionMarkers.push({ index: idx, date: p.date, peso: p.peso });
+    }
+  });
+  const markerIndexSet = new Set(nutritionMarkers.map(m => m.index));
+
+  if(legendEl) legendEl.style.display = nutritionMarkers.length ? "flex" : "none";
+
+  // Los puntos que coinciden con una visita se dibujan más grandes y en color dorado,
+  // para que el peso registrado ese día quede visualmente destacado sobre la franja sombreada.
+  // Si ese día no hay peso cargado, no hay dato de línea para dibujar un punto (radio 0).
+  const pointRadii = chartPoints.map((p, idx) => p.peso === null ? 0 : (markerIndexSet.has(idx) ? 6 : 3));
+  const pointColors = chartPoints.map((p, idx) => markerIndexSet.has(idx) ? "#E67E22" : "#1E6B4C");
+  const pointBorderWidths = chartPoints.map((p, idx) => markerIndexSet.has(idx) ? 2 : 1.5);
 
   if(weightChartInstance){ weightChartInstance.destroy(); weightChartInstance = null; }
   const ctx = document.getElementById("weightChart").getContext("2d");
@@ -2319,10 +2462,11 @@ function renderWeightChart(rangeDates){
           data: data,
           borderColor: "#1E6B4C",
           backgroundColor: "rgba(30,107,76,0.06)",
-          pointBackgroundColor: "#1E6B4C",
+          pointBackgroundColor: pointColors,
           pointBorderColor: "#FFFFFF",
-          pointBorderWidth: 1.5,
-          pointRadius: 3,
+          pointBorderWidth: pointBorderWidths,
+          pointRadius: pointRadii,
+          pointHoverRadius: pointRadii.map(r => r + 2),
           borderWidth: 2,
           tension: 0.3,
           fill: true,
@@ -2334,7 +2478,23 @@ function renderWeightChart(rangeDates){
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { display: true, position: "bottom", labels: { boxWidth: 12, usePointStyle: true, color: "#707B75" } } },
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { display: true, position: "bottom", labels: { boxWidth: 12, usePointStyle: true, color: "#707B75" } },
+        nutritionVisitPlugin: { markers: nutritionMarkers },
+        tooltip: {
+          callbacks: {
+            afterLabel: (context) => {
+              if(context.datasetIndex !== 0) return "";
+              const marker = nutritionMarkers.find(m => m.index === context.dataIndex);
+              if(!marker) return "";
+              const note = (nutritionVisits[marker.date] && nutritionVisits[marker.date].note) || "";
+              const base = marker.peso === null ? "🩺 Visita nutricionista (sin peso registrado ese día)" : "🩺 Visita nutricionista";
+              return base + (note ? ": " + note : "");
+            }
+          }
+        }
+      },
       scales: {
         y: { min: yMin, ticks: { callback: v => v + " kg", color: "#707B75" }, grid: { color: "#F0F2EF" } },
         x: { ticks: { color: "#707B75" }, grid: { display: false } }
@@ -2499,9 +2659,84 @@ document.getElementById("profileSaveBtn").addEventListener("click", () => {
   document.getElementById("profileModal").classList.remove("open");
 });
 
+/* ================= Visitas con la nutricionista ================= */
+function renderNutritionVisitsList(){
+  const listEl = document.getElementById("nutritionVisitsList");
+  const emptyEl = document.getElementById("nutritionVisitsEmpty");
+  if(!listEl || !emptyEl) return;
+  listEl.innerHTML = "";
+  const keys = Object.keys(nutritionVisits || {}).sort().reverse();
+  if(keys.length === 0){
+    emptyEl.style.display = "block";
+    return;
+  }
+  emptyEl.style.display = "none";
+  keys.forEach(dateKey => {
+    const visit = nutritionVisits[dateKey] || {};
+    const row = document.createElement("div");
+    row.className = "visit-row";
+
+    const dot = document.createElement("span");
+    dot.className = "visit-dot";
+    row.appendChild(dot);
+
+    const dateSpan = document.createElement("span");
+    dateSpan.className = "visit-date";
+    dateSpan.textContent = formatLongDate(dateKey);
+    row.appendChild(dateSpan);
+
+    if(visit.note && visit.note.trim()){
+      const noteSpan = document.createElement("span");
+      noteSpan.className = "visit-note";
+      noteSpan.textContent = "— " + visit.note.trim();
+      row.appendChild(noteSpan);
+    }
+
+    const delBtn = document.createElement("button");
+    delBtn.className = "visit-delete";
+    delBtn.type = "button";
+    delBtn.setAttribute("aria-label", "Borrar visita");
+    delBtn.textContent = "✕";
+    delBtn.addEventListener("click", () => {
+      delete nutritionVisits[dateKey];
+      scheduleSave();
+      renderNutritionVisitsList();
+      if(document.getElementById("tab-graficos").classList.contains("active")) renderCharts();
+    });
+    row.appendChild(delBtn);
+
+    listEl.appendChild(row);
+  });
+}
+
+document.getElementById("nutritionMenuBtn").addEventListener("click", () => {
+  hamburgerMenu.classList.remove("open");
+  document.getElementById("nutritionVisitDateInput").value = fmtDateKey(new Date());
+  document.getElementById("nutritionVisitNoteInput").value = "";
+  renderNutritionVisitsList();
+  document.getElementById("nutritionVisitsModal").classList.add("open");
+});
+document.getElementById("nutritionVisitsModalClose").addEventListener("click", () => {
+  document.getElementById("nutritionVisitsModal").classList.remove("open");
+});
+document.getElementById("nutritionVisitsModal").addEventListener("click", (e) => {
+  if(e.target.id === "nutritionVisitsModal") document.getElementById("nutritionVisitsModal").classList.remove("open");
+});
+document.getElementById("nutritionVisitAddBtn").addEventListener("click", () => {
+  const dateKey = document.getElementById("nutritionVisitDateInput").value;
+  const note = document.getElementById("nutritionVisitNoteInput").value;
+  if(!dateKey){ alert("Elegí una fecha para la visita."); return; }
+  nutritionVisits[dateKey] = { note: note ? note.trim() : "" };
+  document.getElementById("nutritionVisitNoteInput").value = "";
+  scheduleSave();
+  renderNutritionVisitsList();
+  if(document.getElementById("tab-graficos").classList.contains("active")) renderCharts();
+});
+
 loadData().then(() => {
   setupChartRangeDefaults();
   renderGoalsList();
+  renderNutritionVisitsList();
   initCloudSync();
 });
 
@@ -2609,12 +2844,14 @@ async function connectCloudSync(firebaseConfig, syncCodeRaw, silent){
       activityLog = data.activityLog || {};
       profile = data.profile || profile;
       goals = (data.goals && data.goals.length) ? data.goals : goals;
+      nutritionVisits = data.nutritionVisits || {};
       ensureDefaultGoal();
       ensureNoDateGaps();
       initMobileCurrentDate();
       renderTable();
       setupChartRangeDefaults();
       renderGoalsList();
+      renderNutritionVisitsList();
       if(document.getElementById("tab-graficos").classList.contains("active")) renderCharts();
       if(document.getElementById("tab-actividad").classList.contains("active")) renderCalendar();
     } else {
@@ -2632,12 +2869,14 @@ async function connectCloudSync(firebaseConfig, syncCodeRaw, silent){
       activityLog = data.activityLog || {};
       profile = data.profile || profile;
       goals = (data.goals && data.goals.length) ? data.goals : goals;
+      nutritionVisits = data.nutritionVisits || {};
       ensureDefaultGoal();
       ensureNoDateGaps();
       initMobileCurrentDate();
       renderTable();
       setupChartRangeDefaults();
       renderGoalsList();
+      renderNutritionVisitsList();
       if(document.getElementById("tab-graficos").classList.contains("active")) renderCharts();
       if(document.getElementById("tab-actividad").classList.contains("active")) renderCalendar();
       setSyncStatus("connected", "Sincronizado — última actualización recibida de otro dispositivo.");
@@ -2666,6 +2905,7 @@ async function pushToCloud(){
       activityLog,
       profile,
       goals,
+      nutritionVisits,
       deviceId: DEVICE_ID,
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
     });
@@ -2828,12 +3068,14 @@ async function attachUserDoc(){
     activityLog = data.activityLog || {};
     profile = data.profile || profile;
     goals = (data.goals && data.goals.length) ? data.goals : goals;
+    nutritionVisits = data.nutritionVisits || {};
     ensureDefaultGoal();
   } else if(pendingGuestSeed){
     // Cuenta nueva: la sembramos con los datos que ya tenías cargados antes de iniciar sesión.
     entries = pendingGuestSeed.entries;
     dates = pendingGuestSeed.dates;
     activityLog = pendingGuestSeed.activityLog;
+    nutritionVisits = pendingGuestSeed.nutritionVisits || {};
   }
   pendingGuestSeed = null;
 
@@ -2841,6 +3083,7 @@ async function attachUserDoc(){
   renderTable();
   setupChartRangeDefaults();
   renderGoalsList();
+  renderNutritionVisitsList();
       if(document.getElementById("tab-graficos").classList.contains("active")) renderCharts();
   if(document.getElementById("tab-actividad").classList.contains("active")) renderCalendar();
 
@@ -2854,11 +3097,13 @@ async function attachUserDoc(){
     activityLog = data.activityLog || {};
     profile = data.profile || profile;
     goals = (data.goals && data.goals.length) ? data.goals : goals;
+    nutritionVisits = data.nutritionVisits || {};
     ensureDefaultGoal();
     initMobileCurrentDate();
     renderTable();
     setupChartRangeDefaults();
     renderGoalsList();
+    renderNutritionVisitsList();
       if(document.getElementById("tab-graficos").classList.contains("active")) renderCharts();
     if(document.getElementById("tab-actividad").classList.contains("active")) renderCalendar();
   }, (err) => {
@@ -2874,7 +3119,7 @@ async function pushToUserCloud(){
   if(!userDocRef) return;
   try{
     await userDocRef.set({
-      entries, dates, activityLog, profile, goals,
+      entries, dates, activityLog, profile, goals, nutritionVisits,
       deviceId: DEVICE_ID,
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
     });
@@ -2887,7 +3132,8 @@ function captureGuestSeed(){
   pendingGuestSeed = {
     entries: JSON.parse(JSON.stringify(entries)),
     dates: [...dates],
-    activityLog: JSON.parse(JSON.stringify(activityLog))
+    activityLog: JSON.parse(JSON.stringify(activityLog)),
+    nutritionVisits: JSON.parse(JSON.stringify(nutritionVisits))
   };
 }
 
