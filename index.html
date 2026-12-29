@@ -933,23 +933,32 @@
     resize: vertical;
     font-family:'Nunito',sans-serif;
   }
-  .mobile-field label.has-mic{ display:flex; align-items:center; gap:6px; }
-  .mic-btn{
-    margin-left:auto;
+  .goto-bar{ display:flex; align-items:center; flex-wrap:wrap; gap:8px 10px; margin-bottom:14px; }
+  .goto-bar label{ font-size:0.72rem; text-transform:uppercase; letter-spacing:0.05em; color:var(--ink-soft); font-weight:500; }
+  .goto-bar input[type=date]{
+    font-family:'Nunito',sans-serif; font-size:0.92rem; color:var(--ink);
+    padding:7px 10px; border:1px solid var(--paper-line); border-radius:var(--radius-sm); background:var(--paper);
+  }
+  .voice-bar{ display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+  .voice-btn{
+    flex-shrink:0;
     border: 1px solid var(--paper-line);
     background: var(--paper);
+    color: var(--ink);
     border-radius: 999px;
-    width: 34px; height: 34px;
-    font-size: 1rem; line-height: 1;
-    cursor: pointer;
-    display:inline-flex; align-items:center; justify-content:center;
-    padding:0;
+    padding: 10px 16px;
+    font-family:'Nunito',sans-serif; font-size:0.92rem; font-weight:600;
+    cursor:pointer;
   }
-  .mic-btn.listening{
-    background:#FBE7DC; border-color:#C0463A;
+  .voice-btn.listening{
+    background:#FBE7DC; border-color:#C0463A; color:#C0463A;
     animation: micPulse 1.1s ease-in-out infinite;
   }
   @keyframes micPulse{ 0%,100%{ box-shadow:0 0 0 0 rgba(192,70,58,0.35);} 50%{ box-shadow:0 0 0 7px rgba(192,70,58,0);} }
+  .voice-status{ font-size:0.76rem; color:var(--ink-soft); line-height:1.35; }
+  .mobile-field.mic-target input, .mobile-field.mic-target textarea{
+    outline: 2px solid #C0463A; outline-offset:-1px; background: var(--white);
+  }
   .mobile-field input:focus, .mobile-field textarea:focus{
     outline: 2px solid var(--gold); outline-offset:-1px; background: var(--white);
   }
@@ -1132,6 +1141,15 @@
           <div class="mobile-day-label" id="mobileDayLabel">—</div>
         </div>
         <button id="mobileNextDay" type="button">›</button>
+      </div>
+      <div class="goto-bar">
+        <label for="mobileGoDate">📅 Ir a fecha</label>
+        <input type="date" id="mobileGoDate">
+        <button type="button" class="link-btn" id="mobileRehide" style="display:none;">Volver a ocultar 2026</button>
+      </div>
+      <div class="voice-bar" id="voiceBar" style="display:none;">
+        <button type="button" class="voice-btn" id="voiceBtn">🎤 Dictar</button>
+        <div class="voice-status" id="voiceStatus">Tocá y decí el campo (peso, desayuno, almuerzo…) y después lo que querés cargar.</div>
       </div>
       <div class="mobile-field">
         <label for="mobilePeso">Peso (kg) <span class="trend-arrow" id="mobileTrendArrow" style="display:none;"></span></label>
@@ -1597,8 +1615,13 @@ try{
   if(savedHide !== null) hideDiaryYear = savedHide === "1";
 } catch(e){}
 
+// Rango que se muestra aunque el año esté oculto (se elige con Desde/Hasta o "Ir a fecha"; dura hasta cerrar la app).
+let diaryRevealRange = null; // { from, to } o null
+
 function isDiaryHidden(dateKey){
-  return hideDiaryYear && dateKey.startsWith(DIARY_HIDE_YEAR + "-");
+  if(!hideDiaryYear || !dateKey.startsWith(DIARY_HIDE_YEAR + "-")) return false;
+  if(diaryRevealRange && dateKey >= diaryRevealRange.from && dateKey <= diaryRevealRange.to) return false;
+  return true;
 }
 
 function firstVisibleDiaryDate(){
@@ -1958,6 +1981,18 @@ function renderMobileDay(){
 
   const idx = dates.indexOf(mobileCurrentDate);
   document.getElementById("mobilePrevDay").disabled = idx <= 0 || isDiaryHidden(dates[idx-1]);
+
+  const goDate = document.getElementById("mobileGoDate");
+  if(goDate){
+    goDate.value = mobileCurrentDate;
+    goDate.min = dates[0] || "";
+    goDate.max = dates[dates.length-1] || "";
+  }
+  const rehide = document.getElementById("mobileRehide");
+  if(rehide){
+    rehide.textContent = "Volver a ocultar " + DIARY_HIDE_YEAR;
+    rehide.style.display = (hideDiaryYear && diaryRevealRange) ? "inline-block" : "none";
+  }
 }
 
 function bindMobileInputs(){
@@ -2000,16 +2035,57 @@ function bindMobileInputs(){
 }
 bindMobileInputs();
 
+document.getElementById("mobileGoDate").addEventListener("change", (e) => {
+  const d = e.target.value;
+  if(!d) return;
+  if(!dates.includes(d)){
+    alert("No hay registros para esa fecha.");
+    renderMobileDay();
+    return;
+  }
+  if(isDiaryHidden(d)){
+    // Se habilita todo el año oculto para poder recorrerlo con ‹ ›.
+    diaryRevealRange = { from: dates[0], to: DIARY_HIDE_YEAR + "-12-31" };
+    applyDiaryYearFilter();
+  }
+  mobileCurrentDate = d;
+  renderMobileDay();
+});
+document.getElementById("mobileRehide").addEventListener("click", () => {
+  diaryRevealRange = null;
+  applyDiaryYearFilter();
+  renderMobileDay();
+});
+
 /* ---------- Dictado por voz (solo vista celular) ---------- */
+// Un solo micrófono por día. Se dice el nombre del campo ("peso", "desayuno", "almuerzo",
+// "merienda", "cena", "primera/segunda colación") y lo que se diga después se carga en ese campo.
 (function setupVoiceInput(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if(!SR) return; // navegador sin soporte: no se muestran los botones
+  const bar = document.getElementById("voiceBar");
+  if(!SR || !bar) return; // sin soporte: la barra queda oculta
+  bar.style.display = "flex";
+  const btn = document.getElementById("voiceBtn");
+  const statusEl = document.getElementById("voiceStatus");
+  const IDLE_TEXT = statusEl.textContent;
+
+  const FIELD_INFO = {
+    peso:      { id: "mobilePeso",        label: "Peso" },
+    desayuno:  { id: "mobile_desayuno",   label: "Desayuno" },
+    colacion1: { id: "mobile_colacion1",  label: "1ª Colación" },
+    almuerzo:  { id: "mobile_almuerzo",   label: "Almuerzo" },
+    colacion2: { id: "mobile_colacion2",  label: "2ª Colación" },
+    merienda:  { id: "mobile_merienda",   label: "Merienda" },
+    cena:      { id: "mobile_cena",       label: "Cena" }
+  };
 
   const UNITS = {cero:0,un:1,uno:1,una:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,diez:10,once:11,doce:12,trece:13,catorce:14,quince:15,
-    dieciseis:16,"dieciséis":16,diecisiete:17,dieciocho:18,diecinueve:19,veinte:20,veintiun:21,veintiuno:21,veintidos:22,"veintidós":22,veintitres:23,"veintitrés":23,
-    veinticuatro:24,veinticinco:25,veintiseis:26,"veintiséis":26,veintisiete:27,veintiocho:28,veintinueve:29};
+    dieciseis:16,diecisiete:17,dieciocho:18,diecinueve:19,veinte:20,veintiun:21,veintiuno:21,veintidos:22,veintitres:23,
+    veinticuatro:24,veinticinco:25,veintiseis:26,veintisiete:27,veintiocho:28,veintinueve:29};
   const TENS = {treinta:30,cuarenta:40,cincuenta:50,sesenta:60,setenta:70,ochenta:80,noventa:90};
   const HUNDREDS = {cien:100,ciento:100,doscientos:200,trescientos:300,cuatrocientos:400,quinientos:500,seiscientos:600,setecientos:700,ochocientos:800,novecientos:900};
+
+  const stripAccents = (str) => str.split("").map(c => c.normalize("NFD")[0].toLowerCase()).join(""); // 1 a 1: conserva posiciones
 
   function wordsToNumber(tokens){
     let total = 0, found = false;
@@ -2022,13 +2098,11 @@ bindMobileInputs();
     return found ? total : null;
   }
 
-  // "84,5", "84 con 5", "ochenta y cuatro con cinco" -> "84,5"
+  // "84,5", "84 con 5", "ochenta y cuatro con cinco kilos" -> "84,5"
   function parseSpokenWeight(text){
-    let t = text.toLowerCase().trim();
+    const t = stripAccents(text).trim();
     const digits = t.match(/(\d+)\s*(?:[.,]|coma|con|punto)?\s*(\d+)?/);
-    if(digits){
-      return digits[2] ? digits[1] + "," + digits[2] : digits[1];
-    }
+    if(digits) return digits[2] ? digits[1] + "," + digits[2] : digits[1];
     const parts = t.split(/\s+(?:coma|con|punto)\s+/);
     const whole = wordsToNumber(parts[0].split(/\s+/));
     if(whole === null) return null;
@@ -2039,73 +2113,110 @@ bindMobileInputs();
     return String(whole);
   }
 
-  let active = null; // { rec, btn }
-
-  function stopActive(){
-    if(active){ try{ active.rec.stop(); }catch(e){} }
+  // Palabras que cambian de campo (se prueban primero las más específicas).
+  const KEYWORD_RE = /\b(?:(?:primera|1ra|1era|1a|1)\s+colacion|colacion\s+(?:primera|uno|1)|(?:segunda|2da|2a|2)\s+colacion|colacion\s+(?:segunda|dos|2)|colacion|peso|desayuno|almuerzo|merienda|cena)\b/g;
+  function keywordToField(kw){
+    if(/colacion/.test(kw)) return /(segunda|2|dos)/.test(kw) ? "colacion2" : "colacion1";
+    return kw; // peso, desayuno, almuerzo, merienda, cena
   }
 
-  function toggleMic(field, btn){
-    if(active && active.btn === btn){ stopActive(); return; }
-    stopActive();
+  let rec = null, wantListening = false, lastStart = 0, currentField = null;
 
-    const isPeso = field.id === "mobilePeso";
-    const rec = new SR();
+  function setTarget(key){
+    document.querySelectorAll("#mobileDayView .mobile-field.mic-target").forEach(el => el.classList.remove("mic-target"));
+    if(!key) return;
+    const el = document.getElementById(FIELD_INFO[key].id);
+    if(el && el.closest(".mobile-field")){
+      el.closest(".mobile-field").classList.add("mic-target");
+      try{ el.scrollIntoView({ block: "center", behavior: "smooth" }); }catch(e){}
+    }
+    statusEl.textContent = "Cargando: " + FIELD_INFO[key].label + " — seguí hablando, o decí otro campo.";
+  }
+
+  function applyText(key, text){
+    text = text.trim();
+    if(!text) return;
+    const field = document.getElementById(FIELD_INFO[key].id);
+    if(!field) return;
+    if(key === "peso"){
+      const w = parseSpokenWeight(text);
+      if(w === null) return;
+      field.value = w;
+    } else {
+      const base = field.value;
+      const piece = base ? text : text.charAt(0).toUpperCase() + text.slice(1);
+      field.value = base ? (/\s$/.test(base) ? base : base + " ") + piece : piece;
+    }
+    field.dispatchEvent(new Event("input", { bubbles: true })); // dispara el guardado habitual
+  }
+
+  function handleTranscript(orig){
+    const norm = stripAccents(orig);
+    let cur = currentField, last = 0, m;
+    KEYWORD_RE.lastIndex = 0;
+    while((m = KEYWORD_RE.exec(norm)) !== null){
+      if(cur) applyText(cur, orig.slice(last, m.index));
+      cur = keywordToField(m[0]);
+      last = m.index + m[0].length;
+    }
+    if(cur) applyText(cur, orig.slice(last));
+    else if(orig.trim()) statusEl.textContent = "Primero decí el campo: peso, desayuno, almuerzo, merienda, cena o colación.";
+    if(cur !== currentField || cur){ currentField = cur; if(cur) setTarget(cur); }
+  }
+
+  function startRec(){
+    rec = new SR();
     rec.lang = "es-AR";
     rec.interimResults = false;
-    rec.continuous = !isPeso;
+    rec.continuous = true;
     rec.maxAlternatives = 1;
-
     rec.onresult = (ev) => {
       let heard = "";
       for(let i = ev.resultIndex; i < ev.results.length; i++){
         if(ev.results[i].isFinal) heard += ev.results[i][0].transcript + " ";
       }
       heard = heard.trim();
-      if(!heard) return;
-      if(isPeso){
-        const w = parseSpokenWeight(heard);
-        if(w === null) return;
-        field.value = w;
-      } else {
-        const base = field.value;
-        const piece = base ? heard : heard.charAt(0).toUpperCase() + heard.slice(1);
-        field.value = base ? (/\s$/.test(base) ? base : base + " ") + piece : piece;
-      }
-      field.dispatchEvent(new Event("input", { bubbles: true })); // dispara el guardado habitual
+      if(heard) handleTranscript(heard);
     };
     rec.onerror = (ev) => {
-      if(ev.error === "not-allowed" || ev.error === "service-not-allowed"){
+      if(ev.error === "not-allowed" || ev.error === "service-not-allowed" || ev.error === "audio-capture"){
+        wantListening = false;
         alert("Para dictar necesito permiso de micrófono. Habilitalo en los ajustes del navegador para este sitio.");
       }
     };
     rec.onend = () => {
-      btn.classList.remove("listening");
-      if(active && active.btn === btn) active = null;
+      // Algunos navegadores cortan solos tras un silencio: se reinicia mientras el usuario no lo haya detenido.
+      if(wantListening && Date.now() - lastStart > 1500){ startRec(); return; }
+      stopAll();
     };
-
-    active = { rec, btn };
-    btn.classList.add("listening");
-    try{ rec.start(); } catch(e){ btn.classList.remove("listening"); active = null; }
+    lastStart = Date.now();
+    try{ rec.start(); } catch(e){ stopAll(); }
   }
 
-  document.querySelectorAll("#mobileDayView .mobile-field").forEach(wrap => {
-    const label = wrap.querySelector("label");
-    const field = wrap.querySelector("input[type=text], textarea");
-    if(!label || !field) return;
-    label.classList.add("has-mic");
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "mic-btn";
-    btn.textContent = "🎤";
-    btn.setAttribute("aria-label", "Dictar por voz");
-    btn.addEventListener("click", (e) => { e.preventDefault(); toggleMic(field, btn); });
-    label.appendChild(btn);
+  function stopAll(){
+    wantListening = false;
+    const r = rec; rec = null;
+    if(r){ r.onend = null; try{ r.stop(); }catch(e){} }
+    btn.classList.remove("listening");
+    btn.textContent = "🎤 Dictar";
+    statusEl.textContent = IDLE_TEXT;
+    currentField = null;
+    setTarget(null);
+  }
+
+  btn.addEventListener("click", () => {
+    if(wantListening){ stopAll(); return; }
+    wantListening = true;
+    currentField = null;
+    btn.classList.add("listening");
+    btn.textContent = "⏹ Detener";
+    statusEl.textContent = "Escuchando… decí el campo (peso, desayuno, almuerzo…) y después lo que querés cargar.";
+    startRec();
   });
 
   // Al cambiar de día se corta el dictado en curso.
   ["mobilePrevDay","mobileNextDay"].forEach(id => {
-    document.getElementById(id).addEventListener("click", stopActive);
+    document.getElementById(id).addEventListener("click", () => { if(wantListening) stopAll(); });
   });
 })();
 
@@ -2113,6 +2224,9 @@ function visualizarPeriodo(){
   const from = document.getElementById("printFrom").value;
   const to = document.getElementById("printTo").value;
   if(!from || !to) return;
+  // Si el período elegido incluye días del año oculto, se muestran mientras dure esta vista.
+  diaryRevealRange = { from, to };
+  applyDiaryYearFilter();
   document.querySelectorAll("#diaryBody tr").forEach(tr => {
     const d = tr.dataset.date;
     tr.classList.toggle("row-hidden", d < from || d > to);
@@ -2121,6 +2235,8 @@ function visualizarPeriodo(){
 
 function verTodoElDiario(){
   document.querySelectorAll("#diaryBody tr.row-hidden").forEach(tr => tr.classList.remove("row-hidden"));
+  diaryRevealRange = null;
+  applyDiaryYearFilter();
   if(dates.length){
     document.getElementById("printFrom").value = firstVisibleDiaryDate() || dates[0];
     document.getElementById("printTo").value = dates[dates.length-1];
