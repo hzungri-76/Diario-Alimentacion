@@ -2120,7 +2120,7 @@ document.getElementById("mobileRehide").addEventListener("click", () => {
     return kw; // peso, desayuno, almuerzo, merienda, cena
   }
 
-  let rec = null, wantListening = false, lastStart = 0, currentField = null;
+  let rec = null, wantListening = false, currentField = null;
 
   function setTarget(key){
     document.querySelectorAll("#mobileDayView .mobile-field.mic-target").forEach(el => el.classList.remove("mic-target"));
@@ -2164,55 +2164,112 @@ document.getElementById("mobileRehide").addEventListener("click", () => {
     if(cur !== currentField || cur){ currentField = cur; if(cur) setTarget(cur); }
   }
 
-  function startRec(){
+  // Una única instancia de reconocimiento que se reutiliza: crear una nueva en cada reinicio
+  // hace que el navegador vuelva a pedir permiso y corta el dictado después del primer campo.
+  const MAX_IDLE_MS = 90000;  // se apaga solo tras 90 s sin que se reconozca nada (cuida batería y micrófono)
+  let running = false, failCount = 0, lastActivity = 0, lastHeard = "", lastHeardAt = 0, restartTimer = null;
+
+  function getRec(){
+    if(rec) return rec;
     rec = new SR();
     rec.lang = "es-AR";
     rec.interimResults = false;
-    rec.continuous = true;
+    rec.continuous = false;       // una frase por vez y se reinicia solo: es lo más estable en celulares
     rec.maxAlternatives = 1;
+
+    rec.onstart = () => { running = true; };
+
     rec.onresult = (ev) => {
       let heard = "";
       for(let i = ev.resultIndex; i < ev.results.length; i++){
         if(ev.results[i].isFinal) heard += ev.results[i][0].transcript + " ";
       }
       heard = heard.trim();
-      if(heard) handleTranscript(heard);
+      if(!heard) return;
+      // Algunos navegadores repiten la misma frase: se ignora si es idéntica y llegó recién.
+      const now = Date.now();
+      if(heard === lastHeard && now - lastHeardAt < 1500) return;
+      lastHeard = heard; lastHeardAt = now;
+      lastActivity = now;
+      failCount = 0;
+      handleTranscript(heard);
     };
+
     rec.onerror = (ev) => {
-      if(ev.error === "not-allowed" || ev.error === "service-not-allowed" || ev.error === "audio-capture"){
-        wantListening = false;
-        alert("Para dictar necesito permiso de micrófono. Habilitalo en los ajustes del navegador para este sitio.");
+      const err = ev.error;
+      if(err === "no-speech" || err === "aborted") return; // silencio: onend se encarga de reiniciar
+      if(err === "not-allowed" || err === "service-not-allowed"){
+        stopAll("El micrófono está bloqueado para este sitio. Habilitalo en los ajustes del navegador y probá de nuevo.");
+      } else if(err === "audio-capture"){
+        stopAll("No se detecta un micrófono disponible.");
+      } else if(err === "network"){
+        stopAll("El dictado necesita conexión a internet. Revisá tu conexión y probá de nuevo.");
+      } else if(err === "language-not-supported"){
+        rec.lang = "es-ES"; // alternativa si el idioma regional no está disponible
+      } else {
+        statusEl.textContent = "Dictado: " + err + ". Reintentando…";
       }
     };
+
     rec.onend = () => {
-      // Algunos navegadores cortan solos tras un silencio: se reinicia mientras el usuario no lo haya detenido.
-      if(wantListening && Date.now() - lastStart > 1500){ startRec(); return; }
-      stopAll();
+      running = false;
+      if(!wantListening) return;
+      if(Date.now() - lastActivity > MAX_IDLE_MS){
+        stopAll("Se detuvo por inactividad. Tocá 🎤 para seguir dictando.");
+        return;
+      }
+      scheduleRestart(250);
     };
-    lastStart = Date.now();
-    try{ rec.start(); } catch(e){ stopAll(); }
+    return rec;
   }
 
-  function stopAll(){
+  function scheduleRestart(delay){
+    clearTimeout(restartTimer);
+    restartTimer = setTimeout(() => {
+      if(!wantListening) return;
+      if(running){ scheduleRestart(200); return; }
+      try{
+        getRec().start();
+      } catch(e){
+        failCount++;
+        if(failCount > 6){ stopAll("No se pudo reanudar el dictado. Tocá 🎤 para intentar de nuevo."); }
+        else scheduleRestart(400);
+      }
+    }, delay);
+  }
+
+  function stopAll(message){
     wantListening = false;
-    const r = rec; rec = null;
-    if(r){ r.onend = null; try{ r.stop(); }catch(e){} }
+    clearTimeout(restartTimer);
+    if(rec && running){ try{ rec.abort(); }catch(e){} }
+    running = false;
     btn.classList.remove("listening");
     btn.textContent = "🎤 Dictar";
-    statusEl.textContent = IDLE_TEXT;
+    statusEl.textContent = (typeof message === "string" && message) ? message : IDLE_TEXT;
     currentField = null;
     setTarget(null);
+    if(typeof message === "string" && message) statusEl.textContent = message; // setTarget(null) no pisa el mensaje, por las dudas
   }
 
   btn.addEventListener("click", () => {
     if(wantListening){ stopAll(); return; }
     wantListening = true;
     currentField = null;
+    failCount = 0;
+    lastActivity = Date.now();
+    lastHeard = "";
     btn.classList.add("listening");
     btn.textContent = "⏹ Detener";
     statusEl.textContent = "Escuchando… decí el campo (peso, desayuno, almuerzo…) y después lo que querés cargar.";
-    startRec();
+    try{
+      getRec().start(); // el permiso de micrófono se pide acá, con el toque del usuario
+    } catch(e){
+      scheduleRestart(300);
+    }
   });
+
+  // Si la app pasa a segundo plano, se corta el micrófono.
+  document.addEventListener("visibilitychange", () => { if(document.hidden && wantListening) stopAll(); });
 
   // Al cambiar de día se corta el dictado en curso.
   ["mobilePrevDay","mobileNextDay"].forEach(id => {
