@@ -955,6 +955,7 @@
     animation: micPulse 1.1s ease-in-out infinite;
   }
   @keyframes micPulse{ 0%,100%{ box-shadow:0 0 0 0 rgba(192,70,58,0.35);} 50%{ box-shadow:0 0 0 7px rgba(192,70,58,0);} }
+  .voice-heard{ font-size:0.76rem; color:var(--ink-soft); margin:-6px 0 14px; padding:7px 10px; background:var(--paper); border-radius:var(--radius-sm); line-height:1.4; }
   .voice-status{ font-size:0.76rem; color:var(--ink-soft); line-height:1.35; }
   .mobile-field.mic-target input, .mobile-field.mic-target textarea{
     outline: 2px solid #C0463A; outline-offset:-1px; background: var(--white);
@@ -1151,6 +1152,7 @@
         <button type="button" class="voice-btn" id="voiceBtn">🎤 Dictar</button>
         <div class="voice-status" id="voiceStatus">Tocá y decí el campo (peso, desayuno, almuerzo…) y después lo que querés cargar.</div>
       </div>
+      <div class="voice-heard" id="voiceHeard" style="display:none;"></div>
       <div class="mobile-field">
         <label for="mobilePeso">Peso (kg) <span class="trend-arrow" id="mobileTrendArrow" style="display:none;"></span></label>
         <input type="text" inputmode="decimal" id="mobilePeso" placeholder="—">
@@ -2067,6 +2069,8 @@ document.getElementById("mobileRehide").addEventListener("click", () => {
   bar.style.display = "flex";
   const btn = document.getElementById("voiceBtn");
   const statusEl = document.getElementById("voiceStatus");
+  const heardEl = document.getElementById("voiceHeard");
+  const showHeard = (txt) => { heardEl.style.display = txt ? "block" : "none"; heardEl.textContent = txt || ""; };
   const IDLE_TEXT = statusEl.textContent;
 
   const FIELD_INFO = {
@@ -2167,37 +2171,43 @@ document.getElementById("mobileRehide").addEventListener("click", () => {
   // Una única instancia de reconocimiento que se reutiliza: crear una nueva en cada reinicio
   // hace que el navegador vuelva a pedir permiso y corta el dictado después del primer campo.
   const MAX_IDLE_MS = 90000;  // se apaga solo tras 90 s sin que se reconozca nada (cuida batería y micrófono)
-  let running = false, failCount = 0, lastActivity = 0, lastHeard = "", lastHeardAt = 0, restartTimer = null;
+  let running = false, processed = 0, failCount = 0, lastActivity = 0, lastHeard = "", lastHeardAt = 0, restartTimer = null;
 
   function getRec(){
     if(rec) return rec;
     rec = new SR();
     rec.lang = "es-AR";
     rec.interimResults = false;
-    rec.continuous = false;       // una frase por vez y se reinicia solo: es lo más estable en celulares
+    rec.continuous = true;        // se reinicia solo si el navegador corta la sesión
     rec.maxAlternatives = 1;
 
-    rec.onstart = () => { running = true; };
+    rec.onstart = () => { running = true; processed = 0; showHeard("Micrófono iniciando…"); };
+    rec.onaudiostart = () => showHeard("Micrófono activo. Hablá ahora…");
+    rec.onspeechstart = () => showHeard("Te escucho…");
 
     rec.onresult = (ev) => {
+      // Se procesan solo los resultados finales que todavía no se leyeron (algunos celulares repiten los anteriores).
       let heard = "";
-      for(let i = ev.resultIndex; i < ev.results.length; i++){
-        if(ev.results[i].isFinal) heard += ev.results[i][0].transcript + " ";
+      if(processed > ev.results.length) processed = 0;
+      for(let i = processed; i < ev.results.length; i++){
+        if(ev.results[i].isFinal){ heard += ev.results[i][0].transcript + " "; processed = i + 1; }
+        else break;
       }
       heard = heard.trim();
       if(!heard) return;
-      // Algunos navegadores repiten la misma frase: se ignora si es idéntica y llegó recién.
       const now = Date.now();
       if(heard === lastHeard && now - lastHeardAt < 1500) return;
       lastHeard = heard; lastHeardAt = now;
       lastActivity = now;
       failCount = 0;
+      showHeard("Oí: “" + heard + "”");
       handleTranscript(heard);
     };
 
     rec.onerror = (ev) => {
       const err = ev.error;
-      if(err === "no-speech" || err === "aborted") return; // silencio: onend se encarga de reiniciar
+      if(err === "no-speech"){ showHeard("No se escuchó nada, sigo atento…"); return; }
+      if(err === "aborted") return;
       if(err === "not-allowed" || err === "service-not-allowed"){
         stopAll("El micrófono está bloqueado para este sitio. Habilitalo en los ajustes del navegador y probá de nuevo.");
       } else if(err === "audio-capture"){
@@ -2208,6 +2218,7 @@ document.getElementById("mobileRehide").addEventListener("click", () => {
         rec.lang = "es-ES"; // alternativa si el idioma regional no está disponible
       } else {
         statusEl.textContent = "Dictado: " + err + ". Reintentando…";
+        showHeard("Error del reconocimiento: " + err);
       }
     };
 
@@ -2248,6 +2259,7 @@ document.getElementById("mobileRehide").addEventListener("click", () => {
     statusEl.textContent = (typeof message === "string" && message) ? message : IDLE_TEXT;
     currentField = null;
     setTarget(null);
+    if(!(typeof message === "string" && message)) showHeard("");
     if(typeof message === "string" && message) statusEl.textContent = message; // setTarget(null) no pisa el mensaje, por las dudas
   }
 
@@ -2269,7 +2281,12 @@ document.getElementById("mobileRehide").addEventListener("click", () => {
   });
 
   // Si la app pasa a segundo plano, se corta el micrófono.
-  document.addEventListener("visibilitychange", () => { if(document.hidden && wantListening) stopAll(); });
+  let hiddenTimer = null;
+  document.addEventListener("visibilitychange", () => {
+    clearTimeout(hiddenTimer);
+    // Tolerancia: los avisos de permiso del sistema pueden ocultar la página un instante.
+    if(document.hidden && wantListening) hiddenTimer = setTimeout(() => { if(document.hidden && wantListening) stopAll(); }, 5000);
+  });
 
   // Al cambiar de día se corta el dictado en curso.
   ["mobilePrevDay","mobileNextDay"].forEach(id => {
