@@ -967,6 +967,7 @@
 
   /* Filas ocultas al "Visualizar período" (aplica en pantalla e impresión) */
   tr.row-hidden{ display:none; }
+  tr.row-year-hidden{ display:none !important; }
 
   /* Print styles */
   @media print{
@@ -1060,6 +1061,7 @@
       <button id="profileBtn" type="button">👤 Mi perfil</button>
       <button id="goalsMenuBtn" type="button">🎯 Metas de peso</button>
       <button id="nutritionMenuBtn" type="button">🩺 Visitas nutricionista</button>
+      <button id="diaryYearBtn" type="button">👁 Mostrar 2026 en Diario</button>
       <button id="exportBtn" type="button">⬇ Exportar datos</button>
       <button id="importBtn" type="button">⬆ Importar datos</button>
       <button id="syncBtn" type="button">🔄 Sincronización</button>
@@ -1569,6 +1571,57 @@ function isToday(dateKey){
   return dateKey === fmtDateKey(t);
 }
 
+// Ocultar un año en la solapa Diario (los datos NO se borran: siguen en gráficos, exportación y sincronización).
+const DIARY_HIDE_YEAR = "2026";
+const DIARY_HIDE_KEY = "diarioHide2026";
+let hideDiaryYear = true;
+try{
+  const savedHide = localStorage.getItem(DIARY_HIDE_KEY);
+  if(savedHide !== null) hideDiaryYear = savedHide === "1";
+} catch(e){}
+
+function isDiaryHidden(dateKey){
+  return hideDiaryYear && dateKey.startsWith(DIARY_HIDE_YEAR + "-");
+}
+
+function firstVisibleDiaryDate(){
+  return dates.find(d => !isDiaryHidden(d)) || null;
+}
+
+// Si todo lo que existe es del año oculto, agrega días hasta tener la primera semana del año siguiente.
+function ensureDiaryVisibleDates(){
+  if(!hideDiaryYear || !dates.length) return;
+  const target = (parseInt(DIARY_HIDE_YEAR, 10) + 1) + "-01-07";
+  let guard = 0;
+  while(dates[dates.length-1] < target && guard++ < 60){
+    const cursor = parseDateLocal(dates[dates.length-1]);
+    for(let i=0;i<7;i++){
+      cursor.setDate(cursor.getDate()+1);
+      const key = fmtDateKey(cursor);
+      if(!dates.includes(key)){ dates.push(key); ensureEntry(key); }
+    }
+    scheduleSave();
+  }
+}
+
+function updateDiaryYearBtn(){
+  const btn = document.getElementById("diaryYearBtn");
+  if(btn) btn.textContent = hideDiaryYear ? "👁 Mostrar " + DIARY_HIDE_YEAR + " en Diario" : "🙈 Ocultar " + DIARY_HIDE_YEAR + " en Diario";
+}
+
+function applyDiaryYearFilter(){
+  document.querySelectorAll("#diaryBody tr").forEach(tr => {
+    tr.classList.toggle("row-year-hidden", isDiaryHidden(tr.dataset.date));
+  });
+  if(mobileCurrentDate && isDiaryHidden(mobileCurrentDate)){
+    mobileCurrentDate = firstVisibleDiaryDate() || mobileCurrentDate;
+  }
+  const first = firstVisibleDiaryDate();
+  const fromEl = document.getElementById("printFrom");
+  if(first && fromEl && (!fromEl.value || isDiaryHidden(fromEl.value))) fromEl.value = first;
+  updateDiaryYearBtn();
+}
+
 function buildInitialDates(){
   const start = parseDateLocal(START_DATE);
   const out = [];
@@ -1712,6 +1765,7 @@ function setScoreRing(elementId, percent, status, radius){
 }
 
 function renderTable(){
+  ensureDiaryVisibleDates();
   const tbody = document.getElementById("diaryBody");
   tbody.innerHTML = "";
   dates.forEach(dateKey => {
@@ -1723,6 +1777,7 @@ function renderTable(){
   if(!from.value && dates.length) from.value = dates[0];
   if(!to.value && dates.length) to.value = dates[dates.length-1];
 
+  applyDiaryYearFilter();
   renderMobileDay();
 }
 
@@ -1732,6 +1787,7 @@ function createRowElement(dateKey){
   const tr = document.createElement("tr");
   tr.dataset.date = dateKey;
   if(isToday(dateKey)) tr.classList.add("today");
+  if(isDiaryHidden(dateKey)) tr.classList.add("row-year-hidden");
 
   const tdDate = document.createElement("td");
   tdDate.className = "date-cell";
@@ -1852,6 +1908,7 @@ function appendDays(count){
 function initMobileCurrentDate(){
   const todayKey = fmtDateKey(new Date());
   mobileCurrentDate = dates.includes(todayKey) ? todayKey : (dates[dates.length-1] || todayKey);
+  if(isDiaryHidden(mobileCurrentDate)) mobileCurrentDate = firstVisibleDiaryDate() || mobileCurrentDate;
 }
 
 function updateMobileRing(){
@@ -1883,7 +1940,7 @@ function renderMobileDay(){
   updateMobileRing();
 
   const idx = dates.indexOf(mobileCurrentDate);
-  document.getElementById("mobilePrevDay").disabled = idx <= 0;
+  document.getElementById("mobilePrevDay").disabled = idx <= 0 || isDiaryHidden(dates[idx-1]);
 }
 
 function bindMobileInputs(){
@@ -1908,7 +1965,7 @@ function bindMobileInputs(){
 
   document.getElementById("mobilePrevDay").addEventListener("click", () => {
     const idx = dates.indexOf(mobileCurrentDate);
-    if(idx > 0){
+    if(idx > 0 && !isDiaryHidden(dates[idx-1])){
       mobileCurrentDate = dates[idx-1];
       renderMobileDay();
     }
@@ -1939,10 +1996,18 @@ function visualizarPeriodo(){
 function verTodoElDiario(){
   document.querySelectorAll("#diaryBody tr.row-hidden").forEach(tr => tr.classList.remove("row-hidden"));
   if(dates.length){
-    document.getElementById("printFrom").value = dates[0];
+    document.getElementById("printFrom").value = firstVisibleDiaryDate() || dates[0];
     document.getElementById("printTo").value = dates[dates.length-1];
   }
 }
+
+document.getElementById("diaryYearBtn").addEventListener("click", () => {
+  hamburgerMenu.classList.remove("open");
+  hideDiaryYear = !hideDiaryYear;
+  try{ localStorage.setItem(DIARY_HIDE_KEY, hideDiaryYear ? "1" : "0"); } catch(e){}
+  if(!hideDiaryYear) document.getElementById("printFrom").value = dates[0] || "";
+  renderTable();
+});
 
 document.getElementById("visualizarBtn").addEventListener("click", visualizarPeriodo);
 document.getElementById("verTodoBtn").addEventListener("click", verTodoElDiario);
