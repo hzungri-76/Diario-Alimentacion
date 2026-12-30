@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#29251f">
+<title>Cena del 31 · Lista y recetas</title>
+<style>
+  :root { --bg:#f6f3ee; --card:#fff; --ink:#29251f; --muted:#777168; --accent:#8b4b32; --line:#e8e1d8; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+  header { background:var(--ink); color:white; padding:25px 18px 20px; }
+  header h1 { margin:0 0 5px; font-size:25px; line-height:1.2; }
+  header p { margin:0; color:#ddd5ca; font-size:14px; }
+  .tabs { display:flex; gap:8px; padding:12px 14px; position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:1px solid var(--line); }
+  .tab { flex:1; border:1px solid var(--line); border-radius:12px; background:#fff; color:var(--ink); padding:11px 8px; font-weight:700; font-size:14px; }
+  .tab[aria-selected="true"] { background:var(--accent); color:white; border-color:var(--accent); }
+  main { max-width:720px; margin:0 auto; padding:16px 14px 40px; }
+  .panel[hidden] { display:none; }
+  .intro { color:var(--muted); margin:0 0 14px; font-size:14px; }
+  .progress-wrap { background:#e9e2d9; height:8px; border-radius:20px; overflow:hidden; margin:8px 0 5px; }
+  .progress { height:100%; width:0; background:var(--accent); transition:width .2s; }
+  .progress-label { font-size:12px; color:var(--muted); margin-bottom:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; margin:0 0 14px; box-shadow:0 2px 8px #34271908; }
+  h2 { font-size:20px; margin:0 0 5px; }
+  h3 { font-size:16px; margin:17px 0 8px; }
+  .sub { color:var(--muted); font-size:13px; margin:0; }
+  .item { display:flex; align-items:flex-start; gap:11px; padding:10px 0; border-bottom:1px solid #f0ece7; }
+  .item:last-child { border-bottom:0; padding-bottom:0; }
+  .item input { width:21px; height:21px; margin:2px 0 0; accent-color:var(--accent); flex:0 0 auto; }
+  .item label { flex:1; }
+  .item.checked label { color:#928b82; text-decoration:line-through; }
+  .qty { color:var(--muted); font-size:13px; }
+  .step { display:flex; gap:12px; margin:13px 0; }
+  .num { width:28px; height:28px; flex:0 0 28px; border-radius:50%; background:#f1e7df; color:var(--accent); font-weight:800; display:grid; place-items:center; font-size:13px; }
+  .step p { margin:1px 0 0; }
+  .note { background:#f7efe9; border-left:3px solid var(--accent); padding:12px 13px; border-radius:8px; font-size:14px; margin-top:14px; }
+  .recipe-tabs { display:flex; gap:8px; margin-bottom:14px; }
+  .recipe-tabs button { flex:1; border:1px solid var(--line); border-radius:10px; background:white; padding:10px 6px; font-weight:700; color:var(--ink); }
+  .recipe-tabs button.active { border-color:var(--accent); color:var(--accent); background:#fbf5f1; }
+  .recipe[hidden] { display:none; }
+  .tag { display:inline-block; background:#f1e7df; color:var(--accent); padding:4px 9px; border-radius:20px; font-size:12px; font-weight:700; margin:8px 0 12px; }
+  footer { text-align:center; color:var(--muted); font-size:12px; padding:10px 0 25px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Cena del 31</h1>
+  <p>Roast beef y bondiola desmechada · 12 personas</p>
+</header>
+<nav class="tabs" aria-label="Secciones">
+  <button class="tab" id="tab-shopping" aria-selected="true" data-panel="shopping">🛒 Compras</button>
+  <button class="tab" id="tab-recipes" aria-selected="false" data-panel="recipes">🍖 Preparaciones</button>
+</nav>
+<main>
+<section id="shopping" class="panel">
+  <p class="intro">Marcá cada producto a medida que lo agregás al carrito. El progreso se actualiza automáticamente.</p>
+  <div class="progress-wrap"><div class="progress" id="progress"></div></div>
+  <div class="progress-label" id="progress-label">0 de 0 productos listos</div>
+
+  <div class="card">
+    <h2>Carnes</h2>
+    <div class="item"><input type="checkbox"><label>Roast beef <span class="qty">— 2 kg</span></label></div>
+    <div class="item"><input type="checkbox"><label>Bondiola de cerdo <span class="qty">— 2,5 kg</span></label></div>
+  </div>
+  <div class="card">
+    <h2>Verduras y aromáticos</h2>
+    <div class="item"><input type="checkbox"><label>Cebollas <span class="qty">— 6 unidades</span></label></div>
+    <div class="item"><input type="checkbox"><label>Zanahorias <span class="qty">— 4 unidades</span></label></div>
+    <div class="item"><input type="checkbox"><label>Cebollas de verdeo <span class="qty">— 2 unidades</span></label></div>
+    <div class="item"><input type="checkbox"><label>Morrones rojos <span class="qty">— 2 unidades</span></label></div>
+    <div class="item"><input type="checkbox"><label>Ajo <span class="qty">— 1 cabeza (usar 3 dientes)</span></label></div>
+  </div>
+  <div class="card">
+    <h2>Bebidas y líquidos</h2>
+    <div class="item"><input type="checkbox"><label>Cerveza negra <span class="qty">— 2 latas de 350 ml</span></label></div>
+    <div class="item"><input type="checkbox"><label>Caldo de carne <span class="qty">— 500 ml</span></label></div>
+    <div class="item"><input type="checkbox"><label>Vinagre de manzana <span class="qty">— 1 botella pequeña</span></label></div>
+  </div>
+  <div class="card">
+    <h2>Condimentos y salsas</h2>
+    <div class="item"><input type="checkbox"><label>Mostaza <span class="qty">— 2 cucharadas</span></label></div>
+    <div class="item"><input type="checkbox"><label>Pimentón <span class="qty">— 3 cucharadas en total</span></label></div>
+    <div class="item"><input type="checkbox"><label>Orégano <span class="qty">— 2 cucharadas en total</span></label></div>
+    <div class="item"><input type="checkbox"><label>Azúcar <span class="qty">— 6 cucharadas en total</span></label></div>
+    <div class="item"><input type="checkbox"><label>Ketchup <span class="qty">— 8 cucharadas</span></label></div>
+    <div class="item"><input type="checkbox"><label>Salsa barbacoa <span class="qty">— 2 cucharadas</span></label></div>
+    <div class="item"><input type="checkbox"><label>Sal y pimienta</label></div>
+    <div class="item"><input type="checkbox"><label>Aceite</label></div>
+  </div>
+  <div class="card">
+    <h2>Pan</h2>
+    <div class="item"><input type="checkbox"><label>Figacitas <span class="qty">— 36 unidades aprox.</span></label></div>
+  </div>
+  <button class="tab" style="width:100%" id="reset-checks">Reiniciar lista</button>
+</section>
+
+<section id="recipes" class="panel" hidden>
+  <p class="intro">Las dos preparaciones rinden para armar una mesa variada de sándwiches.</p>
+  <div class="recipe-tabs">
+    <button id="btn-beef" class="active" data-recipe="beef">Roast beef</button>
+    <button id="btn-pork" data-recipe="pork">Bondiola</button>
+  </div>
+
+  <article id="beef" class="recipe">
+    <div class="card">
+      <h2>Roast beef desmechado</h2>
+      <span class="tag">2 kg · olla · aprox. 2 h 30 min</span>
+      <h3>Ingredientes</h3>
+      <ul>
+        <li>2 kg de roast beef</li><li>2 zanahorias</li><li>4 cebollas en gajos</li><li>2 cebollas de verdeo picadas</li>
+        <li>350 ml de cerveza negra</li><li>500 ml de caldo</li><li>1 cucharada de pimentón</li><li>1 cucharada de orégano</li>
+        <li>2 cucharadas de salsa barbacoa</li><li>Sal, pimienta y aceite</li>
+      </ul>
+      <h3>Paso a paso</h3>
+      <div class="step"><span class="num">1</span><p><b>Sellar.</b> Calentar un poco de aceite en una olla grande. Dorar la carne por todos sus lados.</p></div>
+      <div class="step"><span class="num">2</span><p><b>Agregar vegetales.</b> Incorporar las zanahorias en rodajas, las cebollas en gajos y el verdeo picado.</p></div>
+      <div class="step"><span class="num">3</span><p><b>Condimentar.</b> Sumar sal, pimienta, pimentón y orégano.</p></div>
+      <div class="step"><span class="num">4</span><p><b>Agregar líquidos.</b> Incorporar la cerveza negra y el caldo.</p></div>
+      <div class="step"><span class="num">5</span><p><b>Cocinar.</b> Tapar y cocinar a fuego bajo unas 2 horas y media. Revisar ocasionalmente; si se seca, agregar un poco de agua o caldo.</p></div>
+      <div class="step"><span class="num">6</span><p><b>Desmechar.</b> Retirar cuando esté muy tierna y se separe fácilmente con dos tenedores.</p></div>
+      <div class="step"><span class="num">7</span><p><b>Agregar BBQ.</b> Mezclar la carne desmechada con las 2 cucharadas de salsa barbacoa.</p></div>
+      <div class="step"><span class="num">8</span><p><b>Preparar la salsa.</b> Licuar parte del jugo de cocción con algunos vegetales e incorporarlo de a poco hasta que quede jugosa.</p></div>
+      <div class="step"><span class="num">9</span><p><b>Reservar.</b> Mantener la carne con suficiente salsa para que no se seque al recalentar.</p></div>
+      <div class="note"><b>Clave:</b> no licuar todo el líquido de una vez. Agregarlo gradualmente para controlar la humedad y la textura.</div>
+    </div>
+  </article>
+
+  <article id="pork" class="recipe" hidden>
+    <div class="card">
+      <h2>Bondiola desmechada</h2>
+      <span class="tag">2,5 kg · horno · aprox. 4 horas a 160 °C</span>
+      <h3>Ingredientes</h3>
+      <b>Marinada</b>
+      <ul><li>2,5 kg de bondiola</li><li>3 dientes de ajo picados</li><li>2 cucharadas de mostaza</li><li>2 cucharadas de pimentón</li><li>1 cucharada de orégano</li><li>2 cucharadas de azúcar</li><li>Sal, pimienta y un chorrito de aceite</li></ul>
+      <b>Para la cocción</b>
+      <ul><li>2 cebollas en juliana</li><li>2 morrones rojos en tiras</li><li>2 zanahorias</li><li>350 ml de cerveza negra</li></ul>
+      <b>Salsa BBQ</b>
+      <ul><li>8 cucharadas de ketchup</li><li>4 cucharadas de vinagre de manzana</li><li>4 cucharadas de azúcar</li><li>Una pizca de sal</li><li>8 cucharadas del jugo de cocción</li></ul>
+      <h3>Paso a paso</h3>
+      <div class="step"><span class="num">1</span><p><b>Marinar.</b> Mezclar ajo, mostaza, pimentón, orégano, azúcar, sal, pimienta y aceite. Untar toda la bondiola. Dejar en heladera idealmente entre 8 y 12 horas.</p></div>
+      <div class="step"><span class="num">2</span><p><b>Sellar.</b> Retirar de la heladera mientras se prepara la cocción y dorar la bondiola por todos sus lados en una olla con un poco de aceite.</p></div>
+      <div class="step"><span class="num">3</span><p><b>Rehogar vegetales.</b> En la misma olla, aprovechar el fondo del sellado y rehogar cebollas, morrones y zanahorias.</p></div>
+      <div class="step"><span class="num">4</span><p><b>Armar la fuente.</b> Pasar los vegetales a una fuente para horno y colocar la bondiola encima.</p></div>
+      <div class="step"><span class="num">5</span><p><b>Agregar cerveza.</b> Incorporar los 350 ml de cerveza negra y cubrir bien la fuente con papel aluminio.</p></div>
+      <div class="step"><span class="num">6</span><p><b>Hornear.</b> Cocinar a 160 °C durante unas 4 horas, hasta que esté muy tierna y se desarme fácilmente. Si ofrece resistencia, continuar la cocción.</p></div>
+      <div class="step"><span class="num">7</span><p><b>Desmechar.</b> Retirar la bondiola y desmenuzarla con dos tenedores.</p></div>
+      <div class="step"><span class="num">8</span><p><b>Preparar BBQ.</b> Mezclar ketchup, vinagre, azúcar, sal y 8 cucharadas del jugo de cocción. Calentar unos minutos en una ollita.</p></div>
+      <div class="step"><span class="num">9</span><p><b>Mezclar.</b> Incorporar la salsa a la bondiola y agregar más jugo de cocción si hace falta.</p></div>
+      <div class="note"><b>Clave:</b> la bondiola debe quedar tierna, no simplemente alcanzar las 4 horas. Si todavía no se desmecha con facilidad, necesita más horno.</div>
+    </div>
+  </article>
+  <div class="note"><b>Conservación:</b> si cocinás con varias horas de anticipación, enfriá las carnes y guardalas en la heladera en recipientes poco profundos. Recalentá bien antes de servir; como referencia de seguridad, alcanzá 74 °C en el centro.</div>
+</section>
+<footer>Lista y recetas · Cena del 31</footer>
+</main>
+<script>
+(function () {
+  function showPanel(name) {
+    document.querySelectorAll('.panel').forEach(function (panel) {
+      panel.hidden = panel.id !== name;
+    });
+    document.querySelectorAll('.tabs .tab').forEach(function (button) {
+      button.setAttribute('aria-selected', String(button.getAttribute('data-panel') === name));
+    });
+  }
+
+  function showRecipe(name) {
+    document.querySelectorAll('.recipe').forEach(function (recipe) {
+      recipe.hidden = recipe.id !== name;
+    });
+    document.getElementById('btn-beef').classList.toggle('active', name === 'beef');
+    document.getElementById('btn-pork').classList.toggle('active', name === 'pork');
+  }
+
+  function updateProgress() {
+    var checks = Array.prototype.slice.call(document.querySelectorAll('#shopping input[type="checkbox"]'));
+    var done = checks.filter(function (check) { return check.checked; }).length;
+    var progress = document.getElementById('progress');
+    var label = document.getElementById('progress-label');
+    progress.style.width = (checks.length ? (done / checks.length * 100) : 0) + '%';
+    label.textContent = done + ' de ' + checks.length + ' productos listos';
+    checks.forEach(function (check) {
+      var item = check.closest('.item');
+      if (item) item.classList.toggle('checked', check.checked);
+    });
+  }
+
+  // Delegated listeners are more reliable in mobile browsers and embedded viewers.
+  document.addEventListener('change', function (event) {
+    if (event.target && event.target.matches('#shopping input[type="checkbox"]')) {
+      updateProgress();
+    }
+  });
+
+  document.addEventListener('click', function (event) {
+    var panelButton = event.target.closest('[data-panel]');
+    if (panelButton) {
+      event.preventDefault();
+      showPanel(panelButton.getAttribute('data-panel'));
+      return;
+    }
+    var recipeButton = event.target.closest('[data-recipe]');
+    if (recipeButton) {
+      event.preventDefault();
+      showRecipe(recipeButton.getAttribute('data-recipe'));
+      return;
+    }
+    if (event.target.closest('#reset-checks')) {
+      document.querySelectorAll('#shopping input[type="checkbox"]').forEach(function (check) {
+        check.checked = false;
+      });
+      updateProgress();
+    }
+  });
+
+  showPanel('shopping');
+  showRecipe('beef');
+  updateProgress();
+})();
+</script>
+</body>
+</html>
