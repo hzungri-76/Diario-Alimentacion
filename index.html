@@ -933,6 +933,12 @@
     resize: vertical;
     font-family:'Nunito',sans-serif;
   }
+  .goto-bar{ display:flex; align-items:center; flex-wrap:wrap; gap:8px 10px; margin-bottom:14px; }
+  .goto-bar label{ font-size:0.72rem; text-transform:uppercase; letter-spacing:0.05em; color:var(--ink-soft); font-weight:500; }
+  .goto-bar input[type=date]{
+    font-family:'Nunito',sans-serif; font-size:0.92rem; color:var(--ink);
+    padding:7px 10px; border:1px solid var(--paper-line); border-radius:var(--radius-sm); background:var(--paper);
+  }
   .mobile-field input:focus, .mobile-field textarea:focus{
     outline: 2px solid var(--gold); outline-offset:-1px; background: var(--white);
   }
@@ -1115,6 +1121,11 @@
           <div class="mobile-day-label" id="mobileDayLabel">—</div>
         </div>
         <button id="mobileNextDay" type="button">›</button>
+      </div>
+      <div class="goto-bar">
+        <label for="mobileGoDate">📅 Ir a fecha</label>
+        <input type="date" id="mobileGoDate">
+        <button type="button" class="link-btn" id="mobileRehide" style="display:none;">Volver a ocultar 2026</button>
       </div>
       <div class="mobile-field">
         <label for="mobilePeso">Peso (kg) <span class="trend-arrow" id="mobileTrendArrow" style="display:none;"></span></label>
@@ -1580,8 +1591,13 @@ try{
   if(savedHide !== null) hideDiaryYear = savedHide === "1";
 } catch(e){}
 
+// Rango que se muestra aunque el año esté oculto (se elige con Desde/Hasta o "Ir a fecha"; dura hasta cerrar la app).
+let diaryRevealRange = null; // { from, to } o null
+
 function isDiaryHidden(dateKey){
-  return hideDiaryYear && dateKey.startsWith(DIARY_HIDE_YEAR + "-");
+  if(!hideDiaryYear || !dateKey.startsWith(DIARY_HIDE_YEAR + "-")) return false;
+  if(diaryRevealRange && dateKey >= diaryRevealRange.from && dateKey <= diaryRevealRange.to) return false;
+  return true;
 }
 
 function firstVisibleDiaryDate(){
@@ -1941,6 +1957,18 @@ function renderMobileDay(){
 
   const idx = dates.indexOf(mobileCurrentDate);
   document.getElementById("mobilePrevDay").disabled = idx <= 0 || isDiaryHidden(dates[idx-1]);
+
+  const goDate = document.getElementById("mobileGoDate");
+  if(goDate){
+    goDate.value = mobileCurrentDate;
+    goDate.min = dates[0] || "";
+    goDate.max = dates[dates.length-1] || "";
+  }
+  const rehide = document.getElementById("mobileRehide");
+  if(rehide){
+    rehide.textContent = "Volver a ocultar " + DIARY_HIDE_YEAR;
+    rehide.style.display = (hideDiaryYear && diaryRevealRange) ? "inline-block" : "none";
+  }
 }
 
 function bindMobileInputs(){
@@ -1983,10 +2011,35 @@ function bindMobileInputs(){
 }
 bindMobileInputs();
 
+document.getElementById("mobileGoDate").addEventListener("change", (e) => {
+  const d = e.target.value;
+  if(!d) return;
+  if(!dates.includes(d)){
+    alert("No hay registros para esa fecha.");
+    renderMobileDay();
+    return;
+  }
+  if(isDiaryHidden(d)){
+    // Se habilita todo el año oculto para poder recorrerlo con ‹ ›.
+    diaryRevealRange = { from: dates[0], to: DIARY_HIDE_YEAR + "-12-31" };
+    applyDiaryYearFilter();
+  }
+  mobileCurrentDate = d;
+  renderMobileDay();
+});
+document.getElementById("mobileRehide").addEventListener("click", () => {
+  diaryRevealRange = null;
+  applyDiaryYearFilter();
+  renderMobileDay();
+});
+
 function visualizarPeriodo(){
   const from = document.getElementById("printFrom").value;
   const to = document.getElementById("printTo").value;
   if(!from || !to) return;
+  // Si el período elegido incluye días del año oculto, se muestran mientras dure esta vista.
+  diaryRevealRange = { from, to };
+  applyDiaryYearFilter();
   document.querySelectorAll("#diaryBody tr").forEach(tr => {
     const d = tr.dataset.date;
     tr.classList.toggle("row-hidden", d < from || d > to);
@@ -1995,6 +2048,8 @@ function visualizarPeriodo(){
 
 function verTodoElDiario(){
   document.querySelectorAll("#diaryBody tr.row-hidden").forEach(tr => tr.classList.remove("row-hidden"));
+  diaryRevealRange = null;
+  applyDiaryYearFilter();
   if(dates.length){
     document.getElementById("printFrom").value = firstVisibleDiaryDate() || dates[0];
     document.getElementById("printTo").value = dates[dates.length-1];
@@ -2207,11 +2262,18 @@ function computeLastDataDate(){
   return last;
 }
 
+// El gráfico de Evolución abre por defecto desde esta fecha; los datos anteriores
+// siguen disponibles cambiando "Desde" con el calendario.
+const CHART_DEFAULT_FROM = "2027-01-01";
+
 function getDefaultChartRange(){
   const sorted = [...dates].sort();
-  const from = sorted.includes(START_DATE) ? START_DATE : (sorted[0] || START_DATE);
+  // Primer día disponible a partir de CHART_DEFAULT_FROM (si todavía no existe, se usa el historial completo como antes).
+  let from = sorted.find(d => d >= CHART_DEFAULT_FROM);
+  if(!from) from = sorted.includes(START_DATE) ? START_DATE : (sorted[0] || START_DATE);
   const lastData = computeLastDataDate();
-  const to = lastData || sorted[sorted.length-1] || from;
+  let to = (lastData && lastData >= from) ? lastData : (sorted[sorted.length-1] || from);
+  if(to < from) to = from;
   return { from, to };
 }
 
